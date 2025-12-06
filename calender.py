@@ -10,7 +10,7 @@ class CalendarMemoApp:
     def __init__(self, root):
         self.root = root
         self.root.title("日曆備忘錄")
-        self.root.geometry("900x700")
+        self.root.geometry("1100x700")
         self.root.configure(bg="#f0f0f0")
         
         # 資料檔案路徑
@@ -73,7 +73,7 @@ class CalendarMemoApp:
         title_label.pack(side=tk.LEFT, padx=20, pady=10)
         
         # 切換背景圖片按鈕
-        bg_btn = tk.Button(toolbar, text="🎨 更換背景", 
+        bg_btn = tk.Button(toolbar, text="🎨 選擇圖片", 
                           command=self.change_background,
                           font=("微軟正黑體", 10),
                           bg="#3498db", fg="white",
@@ -82,7 +82,7 @@ class CalendarMemoApp:
         bg_btn.pack(side=tk.RIGHT, padx=10, pady=10)
         
         # 清除背景按鈕
-        clear_bg_btn = tk.Button(toolbar, text="❌ 清除背景", 
+        clear_bg_btn = tk.Button(toolbar, text="❌ 清除圖片", 
                                 command=self.clear_background,
                                 font=("微軟正黑體", 10),
                                 bg="#e74c3c", fg="white",
@@ -90,7 +90,7 @@ class CalendarMemoApp:
                                 cursor="hand2")
         clear_bg_btn.pack(side=tk.RIGHT, padx=5, pady=10)
         
-        # 內容區域（左右分割）
+        # 內容區域（三欄分割）
         content_frame = tk.Frame(main_container, bg="#f0f0f0")
         content_frame.pack(fill=tk.BOTH, expand=True)
         
@@ -124,23 +124,27 @@ class CalendarMemoApp:
                               cursor="hand2")
         select_btn.pack(pady=10)
         
-        # 右側：備忘錄
+        # 中間：備忘錄
+        middle_frame = tk.Frame(content_frame, bg="white", relief=tk.RAISED, bd=2)
+        middle_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=5)
+        
+        # 右側：裝飾圖片
         right_frame = tk.Frame(content_frame, bg="white", relief=tk.RAISED, bd=2)
         right_frame.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(5, 0))
         
-        memo_title = tk.Label(right_frame, text="📝 備忘錄", 
+        memo_title = tk.Label(middle_frame, text="📝 備忘錄", 
                              font=("微軟正黑體", 12, "bold"),
                              bg="white")
         memo_title.pack(pady=10)
         
         # 當前選擇的日期顯示
-        self.date_label = tk.Label(right_frame, text="", 
+        self.date_label = tk.Label(middle_frame, text="", 
                                    font=("微軟正黑體", 10),
                                    bg="white", fg="#7f8c8d")
         self.date_label.pack()
         
         # 備忘錄文字框
-        text_frame = tk.Frame(right_frame, bg="white")
+        text_frame = tk.Frame(middle_frame, bg="white")
         text_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
         
         scrollbar = tk.Scrollbar(text_frame)
@@ -157,7 +161,7 @@ class CalendarMemoApp:
         scrollbar.config(command=self.memo_text.yview)
         
         # 按鈕區域
-        btn_frame = tk.Frame(right_frame, bg="white")
+        btn_frame = tk.Frame(middle_frame, bg="white")
         btn_frame.pack(pady=15)
         
         save_btn = tk.Button(btn_frame, text="💾 儲存備忘錄",
@@ -176,9 +180,30 @@ class CalendarMemoApp:
                               cursor="hand2")
         delete_btn.pack(side=tk.LEFT, padx=5)
         
-        # 設定背景圖片（如果有的話）
+        # 右側裝飾圖片區域
+        pic_title = tk.Label(right_frame, text="🖼️ 裝飾圖片", 
+                            font=("微軟正黑體", 12, "bold"),
+                            bg="white")
+        pic_title.pack(pady=10)
+        
+        # 圖片顯示框架
+        self.image_frame = tk.Frame(right_frame, bg="#ecf0f1", relief=tk.SUNKEN, bd=2)
+        self.image_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
+        
+        # 圖片標籤（用於顯示圖片）
+        self.image_label = tk.Label(self.image_frame, bg="#ecf0f1", 
+                                   text="點擊下方按鈕\n選擇圖片",
+                                   font=("微軟正黑體", 11),
+                                   fg="#7f8c8d")
+        self.image_label.pack(fill=tk.BOTH, expand=True)
+        
+        # 圖片控制按鈕
+        pic_btn_frame = tk.Frame(right_frame, bg="white")
+        pic_btn_frame.pack(pady=15)
+        
+        # 設定初始圖片（如果有的話）
         if self.current_bg_image and os.path.exists(self.current_bg_image):
-            self.apply_background_image(self.current_bg_image)
+            self.display_image(self.current_bg_image)
     
     def show_memo_for_date(self):
         """顯示選擇日期的備忘錄"""
@@ -220,53 +245,58 @@ class CalendarMemoApp:
             messagebox.showinfo("提示", "此日期沒有備忘錄")
     
     def change_background(self):
-        """更換背景圖片"""
+        """更換裝飾圖片"""
         file_path = filedialog.askopenfilename(
-            title="選擇背景圖片",
+            title="選擇裝飾圖片",
             filetypes=[("圖片檔案", "*.png *.jpg *.jpeg *.gif *.bmp")]
         )
         
         if file_path:
-            self.apply_background_image(file_path)
+            self.display_image(file_path)
             self.current_bg_image = file_path
             self.save_config()
     
-    def apply_background_image(self, image_path):
-        """套用背景圖片"""
+    def display_image(self, image_path):
+        """顯示裝飾圖片"""
         try:
             # 載入圖片
             img = Image.open(image_path)
             
-            # 調整圖片大小以適應視窗
-            img = img.resize((900, 700), Image.Resampling.LANCZOS)
+            # 獲取圖片框架的大小
+            self.image_frame.update()
+            frame_width = self.image_frame.winfo_width()
+            frame_height = self.image_frame.winfo_height()
             
-            # 設定透明度
-            img = img.convert("RGBA")
-            img.putalpha(80)  # 設定透明度 (0-255)
+            # 如果框架大小還沒確定，使用預設值
+            if frame_width <= 1:
+                frame_width = 280
+            if frame_height <= 1:
+                frame_height = 580
+            
+            # 計算縮放比例（保持圖片比例）
+            img_width, img_height = img.size
+            scale = min(frame_width / img_width, frame_height / img_height)
+            new_width = int(img_width * scale * 0.95)  # 留一點邊距
+            new_height = int(img_height * scale * 0.95)
+            
+            # 調整圖片大小
+            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
             
             photo = ImageTk.PhotoImage(img)
             
-            # 如果已有背景標籤，先移除
-            if self.bg_label:
-                self.bg_label.destroy()
-            
-            # 建立背景標籤
-            self.bg_label = tk.Label(self.root, image=photo)
-            self.bg_label.image = photo  # 保持引用
-            self.bg_label.place(x=0, y=0, relwidth=1, relheight=1)
-            self.bg_label.lower()  # 將背景放到最底層
+            # 更新圖片標籤
+            self.image_label.config(image=photo, text="")
+            self.image_label.image = photo  # 保持引用
             
         except Exception as e:
             messagebox.showerror("錯誤", f"無法載入圖片：{str(e)}")
     
     def clear_background(self):
-        """清除背景圖片"""
-        if self.bg_label:
-            self.bg_label.destroy()
-            self.bg_label = None
+        """清除裝飾圖片"""
+        self.image_label.config(image="", text="點擊下方按鈕\n選擇圖片")
         self.current_bg_image = None
         self.save_config()
-        messagebox.showinfo("成功", "背景已清除！")
+        messagebox.showinfo("成功", "裝飾圖片已清除！")
 
 def main():
     root = tk.Tk()
