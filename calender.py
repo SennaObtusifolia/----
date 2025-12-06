@@ -1,306 +1,437 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-from tkcalendar import Calendar
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from PIL import Image, ImageTk
+import calendar
 
-class CalendarMemoApp:
+class ImageCalendarApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("日曆備忘錄")
-        self.root.geometry("1100x700")
-        self.root.configure(bg="#f0f0f0")
+        self.root.title("圖片日曆備忘錄")
+        self.root.geometry("1400x800")
+        self.root.configure(bg="#1a1a2e")
         
-        # 資料檔案路徑
+        # 資料檔案
         self.memo_file = "memos.json"
-        self.config_file = "config.json"
-        self.memos = self.load_memos()
-        self.current_bg_image = None
-        self.bg_label = None
+        self.image_file = "images.json"
+        self.memos = self.load_data(self.memo_file)
+        self.images = self.load_data(self.image_file)
         
-        # 載入配置
-        self.load_config()
+        # 當前日期
+        self.current_date = datetime.now()
+        self.selected_date = None
+        
+        # 圖片快取
+        self.image_cache = {}
         
         # 建立UI
         self.create_widgets()
+        self.update_calendar()
         
-    def load_memos(self):
-        """載入備忘錄資料"""
-        if os.path.exists(self.memo_file):
+    def load_data(self, filename):
+        """載入資料"""
+        if os.path.exists(filename):
             try:
-                with open(self.memo_file, 'r', encoding='utf-8') as f:
+                with open(filename, 'r', encoding='utf-8') as f:
                     return json.load(f)
             except:
                 return {}
         return {}
     
-    def save_memos(self):
-        """儲存備忘錄資料"""
-        with open(self.memo_file, 'w', encoding='utf-8') as f:
-            json.dump(self.memos, f, ensure_ascii=False, indent=2)
-    
-    def load_config(self):
-        """載入配置"""
-        if os.path.exists(self.config_file):
-            try:
-                with open(self.config_file, 'r', encoding='utf-8') as f:
-                    config = json.load(f)
-                    self.current_bg_image = config.get('background_image')
-            except:
-                pass
-    
-    def save_config(self):
-        """儲存配置"""
-        config = {'background_image': self.current_bg_image}
-        with open(self.config_file, 'w', encoding='utf-8') as f:
-            json.dump(config, f, indent=2)
+    def save_data(self, data, filename):
+        """儲存資料"""
+        with open(filename, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
     
     def create_widgets(self):
         """建立UI元件"""
-        # 主容器
-        main_container = tk.Frame(self.root, bg="#f0f0f0")
-        main_container.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        # 頂部標題列
+        header = tk.Frame(self.root, bg="#16213e", height=80)
+        header.pack(fill=tk.X)
+        header.pack_propagate(False)
         
-        # 頂部工具列
-        toolbar = tk.Frame(main_container, bg="#2c3e50", height=50)
-        toolbar.pack(fill=tk.X, pady=(0, 10))
+        title = tk.Label(header, text="📸 圖片日曆", 
+                        font=("微軟正黑體", 24, "bold"),
+                        bg="#16213e", fg="#ffffff")
+        title.pack(side=tk.LEFT, padx=30, pady=20)
         
-        title_label = tk.Label(toolbar, text="📅 日曆備忘錄", 
-                              font=("微軟正黑體", 16, "bold"),
-                              bg="#2c3e50", fg="white")
-        title_label.pack(side=tk.LEFT, padx=20, pady=10)
+        # 月份導航
+        nav_frame = tk.Frame(header, bg="#16213e")
+        nav_frame.pack(side=tk.RIGHT, padx=30)
         
-        # 切換背景圖片按鈕
-        bg_btn = tk.Button(toolbar, text="🎨 選擇圖片", 
-                          command=self.change_background,
-                          font=("微軟正黑體", 10),
-                          bg="#3498db", fg="white",
-                          relief=tk.FLAT, padx=15, pady=5,
-                          cursor="hand2")
-        bg_btn.pack(side=tk.RIGHT, padx=10, pady=10)
+        prev_btn = tk.Button(nav_frame, text="◀", 
+                            command=self.prev_month,
+                            font=("Arial", 16, "bold"),
+                            bg="#0f3460", fg="white",
+                            relief=tk.FLAT, padx=15, pady=5,
+                            cursor="hand2")
+        prev_btn.pack(side=tk.LEFT, padx=5)
         
-        # 清除背景按鈕
-        clear_bg_btn = tk.Button(toolbar, text="❌ 清除圖片", 
-                                command=self.clear_background,
-                                font=("微軟正黑體", 10),
-                                bg="#e74c3c", fg="white",
-                                relief=tk.FLAT, padx=15, pady=5,
-                                cursor="hand2")
-        clear_bg_btn.pack(side=tk.RIGHT, padx=5, pady=10)
+        self.month_label = tk.Label(nav_frame, text="", 
+                                   font=("微軟正黑體", 16, "bold"),
+                                   bg="#16213e", fg="#e94560",
+                                   width=15)
+        self.month_label.pack(side=tk.LEFT, padx=10)
         
-        # 內容區域（三欄分割）
-        content_frame = tk.Frame(main_container, bg="#f0f0f0")
-        content_frame.pack(fill=tk.BOTH, expand=True)
+        next_btn = tk.Button(nav_frame, text="▶", 
+                            command=self.next_month,
+                            font=("Arial", 16, "bold"),
+                            bg="#0f3460", fg="white",
+                            relief=tk.FLAT, padx=15, pady=5,
+                            cursor="hand2")
+        next_btn.pack(side=tk.LEFT, padx=5)
         
-        # 左側：日曆
-        left_frame = tk.Frame(content_frame, bg="white", relief=tk.RAISED, bd=2)
-        left_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
+        today_btn = tk.Button(nav_frame, text="今天", 
+                             command=self.goto_today,
+                             font=("微軟正黑體", 11),
+                             bg="#e94560", fg="white",
+                             relief=tk.FLAT, padx=15, pady=5,
+                             cursor="hand2")
+        today_btn.pack(side=tk.LEFT, padx=10)
         
-        cal_title = tk.Label(left_frame, text="選擇日期", 
-                            font=("微軟正黑體", 12, "bold"),
-                            bg="white")
-        cal_title.pack(pady=10)
+        # 主要內容區
+        main_frame = tk.Frame(self.root, bg="#1a1a2e")
+        main_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=20)
         
-        # 日曆元件
-        self.calendar = Calendar(left_frame, selectmode='day',
-                                year=datetime.now().year,
-                                month=datetime.now().month,
-                                day=datetime.now().day,
-                                font=("微軟正黑體", 10),
-                                background="#3498db",
-                                foreground="white",
-                                selectbackground="#e74c3c",
-                                selectforeground="white")
-        self.calendar.pack(pady=20, padx=20)
+        # 左側：日曆網格
+        left_frame = tk.Frame(main_frame, bg="#1a1a2e")
+        left_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
         
-        # 日期選擇按鈕
-        select_btn = tk.Button(left_frame, text="查看此日期備忘錄",
-                              command=self.show_memo_for_date,
-                              font=("微軟正黑體", 11),
-                              bg="#27ae60", fg="white",
-                              relief=tk.FLAT, padx=20, pady=8,
-                              cursor="hand2")
-        select_btn.pack(pady=10)
+        # 星期標題
+        weekdays = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
+        week_frame = tk.Frame(left_frame, bg="#1a1a2e")
+        week_frame.pack(fill=tk.X, pady=(0, 10))
         
-        # 中間：備忘錄
-        middle_frame = tk.Frame(content_frame, bg="white", relief=tk.RAISED, bd=2)
-        middle_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=5)
+        for day in weekdays:
+            label = tk.Label(week_frame, text=day,
+                           font=("微軟正黑體", 11, "bold"),
+                           bg="#16213e", fg="#ffffff",
+                           width=12, height=1)
+            label.pack(side=tk.LEFT, padx=2, expand=True, fill=tk.X)
         
-        # 右側：裝飾圖片
-        right_frame = tk.Frame(content_frame, bg="white", relief=tk.RAISED, bd=2)
-        right_frame.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(5, 0))
+        # 日曆網格容器
+        self.calendar_frame = tk.Frame(left_frame, bg="#1a1a2e")
+        self.calendar_frame.pack(fill=tk.BOTH, expand=True)
         
-        memo_title = tk.Label(middle_frame, text="📝 備忘錄", 
-                             font=("微軟正黑體", 12, "bold"),
-                             bg="white")
-        memo_title.pack(pady=10)
+        # 右側：備忘錄面板
+        right_frame = tk.Frame(main_frame, bg="#16213e", width=400)
+        right_frame.pack(side=tk.RIGHT, fill=tk.BOTH, padx=(10, 0))
+        right_frame.pack_propagate(False)
         
-        # 當前選擇的日期顯示
-        self.date_label = tk.Label(middle_frame, text="", 
-                                   font=("微軟正黑體", 10),
-                                   bg="white", fg="#7f8c8d")
-        self.date_label.pack()
+        # 備忘錄標題
+        memo_header = tk.Frame(right_frame, bg="#16213e")
+        memo_header.pack(fill=tk.X, padx=20, pady=20)
+        
+        memo_title = tk.Label(memo_header, text="📝 備忘錄", 
+                             font=("微軟正黑體", 16, "bold"),
+                             bg="#16213e", fg="#ffffff")
+        memo_title.pack(anchor=tk.W)
+        
+        self.date_display = tk.Label(memo_header, text="請選擇日期", 
+                                    font=("微軟正黑體", 11),
+                                    bg="#16213e", fg="#a8a8a8")
+        self.date_display.pack(anchor=tk.W, pady=(5, 0))
         
         # 備忘錄文字框
-        text_frame = tk.Frame(middle_frame, bg="white")
-        text_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
+        text_container = tk.Frame(right_frame, bg="#0f3460")
+        text_container.pack(fill=tk.BOTH, expand=True, padx=20, pady=(0, 10))
         
-        scrollbar = tk.Scrollbar(text_frame)
+        scrollbar = tk.Scrollbar(text_container)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         
-        self.memo_text = tk.Text(text_frame, 
+        self.memo_text = tk.Text(text_container,
                                 font=("微軟正黑體", 10),
                                 wrap=tk.WORD,
                                 yscrollcommand=scrollbar.set,
+                                bg="#0f3460", fg="#ffffff",
+                                insertbackground="white",
                                 relief=tk.FLAT,
-                                bg="#ecf0f1",
-                                padx=10, pady=10)
+                                padx=15, pady=15)
         self.memo_text.pack(fill=tk.BOTH, expand=True)
         scrollbar.config(command=self.memo_text.yview)
         
-        # 按鈕區域
-        btn_frame = tk.Frame(middle_frame, bg="white")
-        btn_frame.pack(pady=15)
+        # 按鈕區
+        btn_container = tk.Frame(right_frame, bg="#16213e")
+        btn_container.pack(fill=tk.X, padx=20, pady=(0, 20))
         
-        save_btn = tk.Button(btn_frame, text="💾 儲存備忘錄",
+        save_btn = tk.Button(btn_container, text="💾 儲存",
                             command=self.save_memo,
-                            font=("微軟正黑體", 10),
-                            bg="#2ecc71", fg="white",
-                            relief=tk.FLAT, padx=20, pady=8,
+                            font=("微軟正黑體", 11, "bold"),
+                            bg="#00d9ff", fg="#1a1a2e",
+                            relief=tk.FLAT, padx=20, pady=10,
                             cursor="hand2")
-        save_btn.pack(side=tk.LEFT, padx=5)
+        save_btn.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(0, 5))
         
-        delete_btn = tk.Button(btn_frame, text="🗑️ 刪除備忘錄",
+        delete_btn = tk.Button(btn_container, text="🗑️ 刪除",
                               command=self.delete_memo,
-                              font=("微軟正黑體", 10),
-                              bg="#e74c3c", fg="white",
-                              relief=tk.FLAT, padx=20, pady=8,
+                              font=("微軟正黑體", 11, "bold"),
+                              bg="#e94560", fg="white",
+                              relief=tk.FLAT, padx=20, pady=10,
                               cursor="hand2")
-        delete_btn.pack(side=tk.LEFT, padx=5)
-        
-        # 右側裝飾圖片區域
-        pic_title = tk.Label(right_frame, text="🖼️ 裝飾圖片", 
-                            font=("微軟正黑體", 12, "bold"),
-                            bg="white")
-        pic_title.pack(pady=10)
-        
-        # 圖片顯示框架
-        self.image_frame = tk.Frame(right_frame, bg="#ecf0f1", relief=tk.SUNKEN, bd=2)
-        self.image_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
-        
-        # 圖片標籤（用於顯示圖片）
-        self.image_label = tk.Label(self.image_frame, bg="#ecf0f1", 
-                                   text="點擊下方按鈕\n選擇圖片",
-                                   font=("微軟正黑體", 11),
-                                   fg="#7f8c8d")
-        self.image_label.pack(fill=tk.BOTH, expand=True)
-        
-        # 圖片控制按鈕
-        pic_btn_frame = tk.Frame(right_frame, bg="white")
-        pic_btn_frame.pack(pady=15)
-        
-        # 設定初始圖片（如果有的話）
-        if self.current_bg_image and os.path.exists(self.current_bg_image):
-            self.display_image(self.current_bg_image)
+        delete_btn.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(5, 0))
     
-    def show_memo_for_date(self):
-        """顯示選擇日期的備忘錄"""
-        selected_date = self.calendar.get_date()
-        self.date_label.config(text=f"日期：{selected_date}")
+    def update_calendar(self):
+        """更新日曆顯示"""
+        # 清空現有日曆
+        for widget in self.calendar_frame.winfo_children():
+            widget.destroy()
         
-        # 載入該日期的備忘錄
-        if selected_date in self.memos:
-            self.memo_text.delete(1.0, tk.END)
-            self.memo_text.insert(1.0, self.memos[selected_date])
+        # 更新月份標籤
+        month_text = f"{self.current_date.year}年 {self.current_date.month}月"
+        self.month_label.config(text=month_text)
+        
+        # 獲取當月資訊
+        year = self.current_date.year
+        month = self.current_date.month
+        
+        # 獲取當月第一天是星期幾（0=週一，6=週日）
+        first_day = datetime(year, month, 1)
+        first_weekday = first_day.weekday()
+        
+        # 獲取當月天數
+        month_days = calendar.monthrange(year, month)[1]
+        
+        # 建立日曆格子
+        row = 0
+        col = first_weekday
+        
+        for day in range(1, month_days + 1):
+            date_str = f"{year}-{month:02d}-{day:02d}"
+            self.create_day_cell(row, col, day, date_str)
+            
+            col += 1
+            if col > 6:
+                col = 0
+                row += 1
+    
+    def create_day_cell(self, row, col, day, date_str):
+        """建立日期格子"""
+        cell_frame = tk.Frame(self.calendar_frame, 
+                             bg="#0f3460",
+                             relief=tk.RAISED,
+                             bd=1)
+        cell_frame.grid(row=row, column=col, padx=2, pady=2, sticky="nsew")
+        
+        # 設定格子大小
+        self.calendar_frame.grid_rowconfigure(row, weight=1, minsize=120)
+        self.calendar_frame.grid_columnconfigure(col, weight=1, minsize=120)
+        
+        # 檢查是否有圖片
+        has_image = date_str in self.images
+        has_memo = date_str in self.memos
+        
+        # 日期數字
+        date_label = tk.Label(cell_frame, text=str(day),
+                            font=("Arial", 14, "bold"),
+                            bg="#0f3460", fg="#ffffff")
+        date_label.pack(anchor=tk.NW, padx=5, pady=5)
+        
+        # 圖片或提示區域
+        if has_image:
+            # 載入並顯示縮圖
+            image_path = self.images[date_str]
+            if os.path.exists(image_path):
+                try:
+                    img = Image.open(image_path)
+                    img.thumbnail((100, 70), Image.Resampling.LANCZOS)
+                    photo = ImageTk.PhotoImage(img)
+                    
+                    img_label = tk.Label(cell_frame, image=photo, bg="#0f3460")
+                    img_label.image = photo
+                    img_label.pack(expand=True, fill=tk.BOTH, padx=3, pady=3)
+                except:
+                    self.show_placeholder(cell_frame)
+            else:
+                # 圖片檔案不存在
+                del self.images[date_str]
+                self.save_data(self.images, self.image_file)
+                self.show_placeholder(cell_frame)
         else:
-            self.memo_text.delete(1.0, tk.END)
-            self.memo_text.insert(1.0, f"這天還沒有備忘錄\n\n您可以在這裡記錄 {selected_date} 的事項...")
+            self.show_placeholder(cell_frame)
+        
+        # 備忘錄指示器
+        if has_memo:
+            memo_indicator = tk.Label(cell_frame, text="📝",
+                                    font=("Arial", 10),
+                                    bg="#0f3460", fg="#00d9ff")
+            memo_indicator.pack(side=tk.BOTTOM, anchor=tk.SE, padx=3, pady=3)
+        
+        # 今天的標記
+        today = datetime.now().strftime("%Y-%m-%d")
+        if date_str == today:
+            cell_frame.config(bg="#e94560", relief=tk.SOLID, bd=2)
+            date_label.config(bg="#e94560")
+        
+        # 點擊事件
+        cell_frame.bind("<Button-1>", lambda e, d=date_str: self.select_date(d))
+        date_label.bind("<Button-1>", lambda e, d=date_str: self.select_date(d))
+    
+    def show_placeholder(self, parent):
+        """顯示佔位符"""
+        placeholder = tk.Label(parent, text="🖼️\n點擊添加圖片",
+                              font=("微軟正黑體", 9),
+                              bg="#0f3460", fg="#666666")
+        placeholder.pack(expand=True)
+    
+    def select_date(self, date_str):
+        """選擇日期"""
+        self.selected_date = date_str
+        
+        # 更新日期顯示
+        dt = datetime.strptime(date_str, "%Y-%m-%d")
+        display_text = dt.strftime("%Y年 %m月 %d日")
+        self.date_display.config(text=display_text)
+        
+        # 載入備忘錄
+        self.memo_text.delete(1.0, tk.END)
+        if date_str in self.memos:
+            self.memo_text.insert(1.0, self.memos[date_str])
+        
+        # 顯示圖片操作對話框
+        self.show_image_dialog(date_str)
+    
+    def show_image_dialog(self, date_str):
+        """顯示圖片操作對話框"""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("圖片管理")
+        dialog.geometry("500x400")
+        dialog.configure(bg="#16213e")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        # 標題
+        title = tk.Label(dialog, text=f"📅 {date_str}",
+                        font=("微軟正黑體", 14, "bold"),
+                        bg="#16213e", fg="#ffffff")
+        title.pack(pady=20)
+        
+        # 圖片預覽區
+        preview_frame = tk.Frame(dialog, bg="#0f3460", width=400, height=250)
+        preview_frame.pack(padx=20, pady=10, fill=tk.BOTH, expand=True)
+        preview_frame.pack_propagate(False)
+        
+        preview_label = tk.Label(preview_frame, bg="#0f3460")
+        preview_label.pack(expand=True)
+        
+        # 載入現有圖片
+        if date_str in self.images and os.path.exists(self.images[date_str]):
+            try:
+                img = Image.open(self.images[date_str])
+                img.thumbnail((380, 230), Image.Resampling.LANCZOS)
+                photo = ImageTk.PhotoImage(img)
+                preview_label.config(image=photo)
+                preview_label.image = photo
+            except:
+                preview_label.config(text="圖片載入失敗", fg="#e94560")
+        else:
+            preview_label.config(text="尚未設定圖片", 
+                               font=("微軟正黑體", 12),
+                               fg="#666666")
+        
+        # 按鈕區
+        btn_frame = tk.Frame(dialog, bg="#16213e")
+        btn_frame.pack(pady=20)
+        
+        def choose_image():
+            file_path = filedialog.askopenfilename(
+                title="選擇圖片",
+                filetypes=[("圖片檔案", "*.png *.jpg *.jpeg *.gif *.bmp")]
+            )
+            if file_path:
+                self.images[date_str] = file_path
+                self.save_data(self.images, self.image_file)
+                dialog.destroy()
+                self.update_calendar()
+        
+        def remove_image():
+            if date_str in self.images:
+                del self.images[date_str]
+                self.save_data(self.images, self.image_file)
+                dialog.destroy()
+                self.update_calendar()
+        
+        choose_btn = tk.Button(btn_frame, text="🖼️ 選擇圖片",
+                              command=choose_image,
+                              font=("微軟正黑體", 11, "bold"),
+                              bg="#00d9ff", fg="#1a1a2e",
+                              relief=tk.FLAT, padx=20, pady=10,
+                              cursor="hand2")
+        choose_btn.pack(side=tk.LEFT, padx=5)
+        
+        if date_str in self.images:
+            remove_btn = tk.Button(btn_frame, text="🗑️ 移除圖片",
+                                  command=remove_image,
+                                  font=("微軟正黑體", 11, "bold"),
+                                  bg="#e94560", fg="white",
+                                  relief=tk.FLAT, padx=20, pady=10,
+                                  cursor="hand2")
+            remove_btn.pack(side=tk.LEFT, padx=5)
+        
+        close_btn = tk.Button(btn_frame, text="關閉",
+                             command=dialog.destroy,
+                             font=("微軟正黑體", 11),
+                             bg="#0f3460", fg="white",
+                             relief=tk.FLAT, padx=20, pady=10,
+                             cursor="hand2")
+        close_btn.pack(side=tk.LEFT, padx=5)
     
     def save_memo(self):
         """儲存備忘錄"""
-        selected_date = self.calendar.get_date()
-        memo_content = self.memo_text.get(1.0, tk.END).strip()
+        if not self.selected_date:
+            messagebox.showwarning("提示", "請先選擇日期")
+            return
         
-        if memo_content:
-            self.memos[selected_date] = memo_content
-            self.save_memos()
-            messagebox.showinfo("成功", f"{selected_date} 的備忘錄已儲存！")
+        content = self.memo_text.get(1.0, tk.END).strip()
+        if content:
+            self.memos[self.selected_date] = content
+            self.save_data(self.memos, self.memo_file)
+            messagebox.showinfo("成功", "備忘錄已儲存")
+            self.update_calendar()
         else:
-            messagebox.showwarning("警告", "備忘錄內容不能為空！")
+            messagebox.showwarning("提示", "備忘錄內容不能為空")
     
     def delete_memo(self):
         """刪除備忘錄"""
-        selected_date = self.calendar.get_date()
+        if not self.selected_date:
+            messagebox.showwarning("提示", "請先選擇日期")
+            return
         
-        if selected_date in self.memos:
-            if messagebox.askyesno("確認刪除", f"確定要刪除 {selected_date} 的備忘錄嗎？"):
-                del self.memos[selected_date]
-                self.save_memos()
+        if self.selected_date in self.memos:
+            if messagebox.askyesno("確認", "確定要刪除此備忘錄嗎？"):
+                del self.memos[self.selected_date]
+                self.save_data(self.memos, self.memo_file)
                 self.memo_text.delete(1.0, tk.END)
-                self.date_label.config(text="")
-                messagebox.showinfo("成功", "備忘錄已刪除！")
+                messagebox.showinfo("成功", "備忘錄已刪除")
+                self.update_calendar()
         else:
             messagebox.showinfo("提示", "此日期沒有備忘錄")
     
-    def change_background(self):
-        """更換裝飾圖片"""
-        file_path = filedialog.askopenfilename(
-            title="選擇裝飾圖片",
-            filetypes=[("圖片檔案", "*.png *.jpg *.jpeg *.gif *.bmp")]
-        )
-        
-        if file_path:
-            self.display_image(file_path)
-            self.current_bg_image = file_path
-            self.save_config()
+    def prev_month(self):
+        """上個月"""
+        if self.current_date.month == 1:
+            self.current_date = self.current_date.replace(year=self.current_date.year-1, month=12)
+        else:
+            self.current_date = self.current_date.replace(month=self.current_date.month-1)
+        self.update_calendar()
     
-    def display_image(self, image_path):
-        """顯示裝飾圖片"""
-        try:
-            # 載入圖片
-            img = Image.open(image_path)
-            
-            # 獲取圖片框架的大小
-            self.image_frame.update()
-            frame_width = self.image_frame.winfo_width()
-            frame_height = self.image_frame.winfo_height()
-            
-            # 如果框架大小還沒確定，使用預設值
-            if frame_width <= 1:
-                frame_width = 280
-            if frame_height <= 1:
-                frame_height = 580
-            
-            # 計算縮放比例（保持圖片比例）
-            img_width, img_height = img.size
-            scale = min(frame_width / img_width, frame_height / img_height)
-            new_width = int(img_width * scale * 0.95)  # 留一點邊距
-            new_height = int(img_height * scale * 0.95)
-            
-            # 調整圖片大小
-            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
-            
-            photo = ImageTk.PhotoImage(img)
-            
-            # 更新圖片標籤
-            self.image_label.config(image=photo, text="")
-            self.image_label.image = photo  # 保持引用
-            
-        except Exception as e:
-            messagebox.showerror("錯誤", f"無法載入圖片：{str(e)}")
+    def next_month(self):
+        """下個月"""
+        if self.current_date.month == 12:
+            self.current_date = self.current_date.replace(year=self.current_date.year+1, month=1)
+        else:
+            self.current_date = self.current_date.replace(month=self.current_date.month+1)
+        self.update_calendar()
     
-    def clear_background(self):
-        """清除裝飾圖片"""
-        self.image_label.config(image="", text="點擊下方按鈕\n選擇圖片")
-        self.current_bg_image = None
-        self.save_config()
-        messagebox.showinfo("成功", "裝飾圖片已清除！")
+    def goto_today(self):
+        """回到今天"""
+        self.current_date = datetime.now()
+        self.update_calendar()
 
 def main():
     root = tk.Tk()
-    app = CalendarMemoApp(root)
+    app = ImageCalendarApp(root)
     root.mainloop()
 
 if __name__ == "__main__":
